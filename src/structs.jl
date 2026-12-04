@@ -387,7 +387,7 @@ function PDLPData(
         ),
         PDLPParams( # Parameters
             10,                               # Iterations for Ruiz rescaling
-            1,                                # Alpha for Pock Chambolle rescaling
+            1.0,                                # Alpha for Pock Chambolle rescaling
             true,                             # Scale initial primal weight flag
             kkt_matrix_pass_limit,            # Limit for KKT matrix passes (default Inf)
             termination_evaluation_frequency, # Number of PDLP steps to take before checking termination criteria (default: 200)

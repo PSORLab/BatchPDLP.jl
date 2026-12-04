@@ -8,8 +8,7 @@ function PDLP(
     return_both_obj::Bool=false,
     global_upper_bound::Float64=Inf
 )
-    if version
-        not in [:rHalpern, :original]
+    if !(version in (:rHalpern, :original))
         error("Version not recognized. Must be :rHalpern or :original")
     end
 
@@ -64,8 +63,10 @@ function PDLP(
 
         PDLP_data.primal_weight .= 1.0
 
-    elseif PDLP_data.parameters.scale_initial_primal_weight
-        select_initial_primal_weight(PDLP_data.primal_weight, PDLP_data.original_problem, PDLP_data.dims, version)
+    elseif PDLP_data.parameters.scale_initial_primal_weight && version == :rHalpern
+        select_initial_primal_weight_rHalpern(PDLP_data.primal_weight, PDLP_data.original_problem, PDLP_data.dims)
+    elseif PDLP_data.parameters.scale_initial_primal_weight && version == :original
+        select_initial_primal_weight(PDLP_data.primal_weight, PDLP_data.scaled_problem, PDLP_data.dims)
     end
 
     # Come up with the constant step size 

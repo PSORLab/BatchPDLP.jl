@@ -148,32 +148,43 @@ end
 function select_initial_primal_weight(
     primal_weight::CuArray{Float64},
     problem::LinearProgramSet,
-    dims::PDLPDims,
-    version::Symbol
+    dims::PDLPDims
     )
     # Theoretically the primal importance can change, but the default in the MOI_wrapper
     # is to set it to 1.0. The other parameters are un-settable in cuPDLP but theoretically
     # could be changed as well
     GPU_blocks = Int32(CUDA.attribute(CUDA.device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT))
-    if version == :original
-        CUDA.@sync @cuda blocks=GPU_blocks threads=512 primal_weight_kernel(
+
+    CUDA.@sync @cuda blocks=GPU_blocks threads=512 primal_weight_kernel(
             primal_weight, 
             problem.objective_vector, 
             problem.right_hand_side, 
             dims.n_LPs, 
             dims.total_LP_length, 
             dims.current_LP_length
-            )
-    elseif version == :rHalpern 
-        CUDA.@sync @cuda blocks=GPU_blocks threads=512 primal_weight_kernel_rHalpern(
-            primal_weight, 
-            problem.objective_vector, 
-            problem.right_hand_side, 
-            dims.n_LPs, 
-            dims.total_LP_length, 
-            dims.current_LP_length
-            )
-    end
+        )
+    return nothing
+end
+
+
+function select_initial_primal_weight_rHalpern(
+    primal_weight::CuArray{Float64},
+    problem::LinearProgramSet,
+    dims::PDLPDims
+    )
+
+    
+    GPU_blocks = Int32(CUDA.attribute(CUDA.device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT))
+
+    CUDA.@sync @cuda blocks=GPU_blocks threads=512 primal_weight_kernel_rHalpern(
+        primal_weight, 
+        problem.objective_vector, 
+        problem.right_hand_side, 
+        dims.n_LPs, 
+        dims.total_LP_length, 
+        dims.current_LP_length
+        )
+
     return nothing
 end
 
@@ -189,6 +200,46 @@ function update_step_size(problem::LinearProgramSet, step_size::CuArray{Float64}
         )
     return nothing
 end
+
+function update_constant_step_size(problem::LinearProgramSet, 
+    step_size::CuArray{Float64}, 
+    eigenvector_d::CuArray{Float64}, 
+    next_eigenvector_d::CuArray{Float64}, 
+    u_vec::CuArray{Float64},
+    nz_counts::Int,
+    nz_rows::CuArray{Int32},
+    nz_cols::CuArray{Int32},
+    active_constraint::CuArray{Bool},
+    dims::PDLPDims)
+
+    n_vars = dims.n_vars
+    max_value = max(dims.current_LP_length, n_vars)
+    shmem_bytes = max_value * sizeof(Float64) 
+
+    threads_per_block = 256 
+    iterations = Int32(5000)     
+
+    CUDA.@sync @cuda blocks=dims.n_LPs threads=threads_per_block shmem=shmem_bytes group_power_kernel(
+        step_size, 
+        problem.constraint_matrix, 
+        dims.n_LPs, 
+        dims.n_vars,
+        nz_counts,
+        nz_rows,
+        nz_cols,
+        active_constraint,
+        dims.total_LP_length, 
+        dims.current_LP_length,
+        u_vec,  
+        eigenvector_d,  
+        next_eigenvector_d,    
+        iterations,
+        1e-4,
+    )
+
+    return nothing
+end
+
 
 # Various functions for adding constraints to the LP set's constraint matrix and RHS storage
 # based on relaxations of the objective (or other constraints) calculated via SourceCodeMcCormick.jl.
@@ -494,44 +545,3 @@ function add_multiple_LP_lower_bound(
     dims.current_LP_length += Int32(1)
     return nothing
 end
-
-
-function update_constant_step_size(problem::LinearProgramSet, 
-    step_size::CuArray{Float64}, 
-    eigenvector_d::CuArray{Float64}, 
-    next_eigenvector_d::CuArray{Float64}, 
-    u_vec::CuArray{Float64},
-    nz_counts::Int,
-    nz_rows::CuArray{Int32},
-    nz_cols::CuArray{Int32},
-    active_constraint::CuArray{Bool},
-    dims::PDLPDims)
-
-    n_vars = dims.n_vars
-    max_value = max(dims.current_LP_length, n_vars)
-    shmem_bytes = max_value * sizeof(Float64) 
-
-    threads_per_block = 256 
-    iterations = Int32(5000)     
-
-    CUDA.@sync @cuda blocks=dims.n_LPs threads=threads_per_block shmem=shmem_bytes group_power_kernel(
-        step_size, 
-        problem.constraint_matrix, 
-        dims.n_LPs, 
-        dims.n_vars,
-        nz_counts,
-        nz_rows,
-        nz_cols,
-        active_constraint,
-        dims.total_LP_length, 
-        dims.current_LP_length,
-        u_vec,  
-        eigenvector_d,  
-        next_eigenvector_d,    
-        iterations,
-        1e-4,
-    )
-
-    return nothing
-end
-

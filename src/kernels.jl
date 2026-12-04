@@ -1016,6 +1016,7 @@ function group_power_kernel(
     return nothing
 end
 
+# For later development where we need to implement cuPDLPx's bound_objective_rescaling logic
 function compute_bound_contrib_kernel(
     results,
     right_hand_side,
